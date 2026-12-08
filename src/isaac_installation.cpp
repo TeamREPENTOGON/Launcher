@@ -444,7 +444,7 @@ OnlinePatchCheckResult CheckIfAvailableOnlineNGet(const std::string& currexehash
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, patchwriteresponse);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 60L);
 
 	CURLcode curlresult = curl_easy_perform(curl);
 
