@@ -9,6 +9,8 @@
     "resources\\packed\\repentance_fr.a",
     "resources\\packed\\repentance_kr.a",
     "resources\\packed\\repentance_zh.a",
+    "resources\\packed\\repentance_ru.a",
+    "resources\\packed\\repentance_de.a",
     "resources\\scripts\\enums.lua",
     "resources\\scripts\\json.lua",
     "resources\\scripts\\main.lua"
