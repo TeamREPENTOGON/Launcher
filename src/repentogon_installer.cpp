@@ -129,17 +129,6 @@ namespace Launcher {
 			return false;
 		}
 
-		if (!ExtractRepentogon(outputDir)) {
-			Logger::Error("RepentogonInstaller::InstallRepentogonThread: extraction failed\n");
-			_installationState.result = REPENTOGON_INSTALLATION_RESULT_EXTRACT_FAILED;
-			return false;
-		}
-
-		if (!CreateRepentogonMarker(outputDir)) {
-			Logger::Error("RepentogonInstaller::InstallRepentogonThread: unable to create marker\n");
-			_installationState.result = REPENTOGON_INSTALLATION_RESULT_NO_MARKER;
-			return false;
-		}
 		if (!_installation->CheckRepentogonInstallation()) {
 			if (isaacData.IsCompatibleWithRepentogon()) {
 				PushNotification(false, "Copying Isaac files, please wait...");
@@ -179,6 +168,18 @@ namespace Launcher {
 		}
 		else {
 			Logger::Warn("RepentogonInstaller::InstallRepentogonThread: Skipped copy/patch routine since there's a pre-existent valid instalation.\n");
+		}
+
+		if (!ExtractRepentogon(outputDir)) {
+			Logger::Error("RepentogonInstaller::InstallRepentogonThread: extraction failed\n");
+			_installationState.result = REPENTOGON_INSTALLATION_RESULT_EXTRACT_FAILED;
+			return false;
+		}
+
+		if (!CreateRepentogonMarker(outputDir)) {
+			Logger::Error("RepentogonInstaller::InstallRepentogonThread: unable to create marker\n");
+			_installationState.result = REPENTOGON_INSTALLATION_RESULT_NO_MARKER;
+			return false;
 		}
 
 		PushNotification(false, "Sucessfully installed Repentogon\n");
