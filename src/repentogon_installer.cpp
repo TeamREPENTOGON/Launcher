@@ -58,12 +58,26 @@ namespace Launcher {
 	}
 
 	bool RepentogonInstaller::InstallRepentogonThread(rapidjson::Document& response) {
+
 		if (!HandleLegacyInstallation()) {
 			_installationState.result = REPENTOGON_INSTALLATION_RESULT_DSOUND_REMOVAL_FAILED;
 			return false;
 		}
 
-		PushNotification(false, "Downloading Repentogon release %s...", response["name"].GetString());
+		if (!response.IsObject()) { //can reach in this state on a forced reinstall/repair if theers no steam response and theres no local REPENTOGON.zip
+			Logger::Error("RepentogonInstaller::InstallRepentogonThread: no valid installation option\n");
+			_installationState.result = REPENTOGON_INSTALLATION_RESULT_MISSING_ASSET;
+			return false;
+		}
+
+		bool localArchive = response.HasMember("localarchive") && response["localarchive"].GetBool();
+		if (localArchive) {
+			PushNotification(false, "Installing from local REPENTOGON.zip...");
+		}
+
+		else {
+			PushNotification(false, "Downloading Repentogon release %s...", response["name"].GetString());
+		}
 
 		const char* outputDir;
 		fs::path path;
@@ -80,6 +94,7 @@ namespace Launcher {
 		outputDir = s.c_str();
 
 		_installationState.Clear();
+		_installationState.localArchive = localArchive;
 		_installationState.phase = REPENTOGON_INSTALLATION_PHASE_CHECK_ASSETS;
 		if (!outputDir) {
 			_installationState.result = REPENTOGON_INSTALLATION_RESULT_INVALID_OUTPUT_DIR;
@@ -87,7 +102,7 @@ namespace Launcher {
 			return false;
 		}
 
-		if (!CheckRepentogonAssets(response)) {
+		if (!_installationState.localArchive && !CheckRepentogonAssets(response)) {
 			Logger::Error("RepentogonInstaller::InstallRepentogonThread: invalid assets\n");
 			_installationState.result = REPENTOGON_INSTALLATION_RESULT_MISSING_ASSET;
 			if (!SteamUGC()) { //theres still the workshop for fallback now, so this is not yet a dealbreaker if its available, stillw ant to log the error tho
@@ -237,7 +252,9 @@ namespace Launcher {
 		}
 
 		if (checkUpdates == CHECK_REPENTOGON_UPDATES_ERR) {
-			return DOWNLOAD_INSTALL_REPENTOGON_ERR_CHECK_UPDATES;
+			if (!force || _installation->CheckRepentogonInstallation()) { //fuck it, try anyway!
+				return DOWNLOAD_INSTALL_REPENTOGON_ERR_CHECK_UPDATES;
+			}
 		}
 
 		if (checkUpdates == CHECK_REPENTOGON_UPDATES_GITLAB_SKIP) {
@@ -270,7 +287,7 @@ namespace Launcher {
 		//Gitlab Filter END
 
 		Github::VersionCheckResult result = CheckRepentogonUpdatesThread_Updater(document,
-			allowPreReleases);
+			allowPreReleases, force);
 
 		if (result == Github::VERSION_CHECK_NEW)
 			return CHECK_REPENTOGON_UPDATES_NEW;
@@ -436,6 +453,25 @@ namespace Launcher {
 	}
 
 	bool RepentogonInstaller::DownloadRepentogon() {
+		if (_installationState.localArchive) {
+			try {
+				fs::copy_file(RepentogonZipName, DownloadedRepentogonZipPath, fs::copy_options::overwrite_existing);
+			} catch (const fs::filesystem_error& e) {
+				Logger::Error("RepentogonUpdater::DownloadRepentogon: unable to copy local archive: %s\n", e.what());
+				return false;
+			}
+
+			_installationState.zipFile = fopen(DownloadedRepentogonZipPath.c_str(), "rb");
+			if (!_installationState.zipFile) {
+				Logger::Error("RepentogonUpdater::DownloadRepentogon: unable to open local archive %s\n", DownloadedRepentogonZipPath.c_str());
+				return false;
+			}
+
+			_installationState.hashUrl = "local";
+			Logger::Info("RepentogonInstaller::DownloadRepentogon: using local REPENTOGON.zip\n");
+			return true;
+		}
+
 		// curl::DownloadMonitor monitor;
 		curl::RequestParameters request;
 		request.maxSpeed = sCLI->CurlLimit();
@@ -465,8 +501,27 @@ namespace Launcher {
 				_installationState.hashFile = fopen(filePath.c_str(), "r");
 			}
 			else {
-				Logger::Error("RepentogonUpdater::DownloadRepentogon: error while downloading hash from steam\n");
-				return false;
+				Logger::Error("RepentogonUpdater::DownloadRepentogon: error while downloading hash from steam....looking for a local copy\n");
+				if (fs::exists("REPENTOGON.zip")) {
+					filePath = "launcher-data/REPENTOGON.zip";
+					try {
+						fs::copy_file("REPENTOGON.zip", filePath, fs::copy_options::overwrite_existing);
+					}
+					catch (const fs::filesystem_error& e) {
+						std::cerr << "Error copying file: " << e.what() << '\n';
+					}
+					_installationState.zipFile = fopen(filePath.c_str(), "r");
+					_installationState.hashUrl = "local";
+					if (!_installationState.zipFile) {
+						Logger::Error("RepentogonUpdater::DownloadRepentogon: Unable to open %s for reading\n", HashName);
+						return false;
+					}
+					return true;
+				}
+				else {
+					Logger::Error("RepentogonUpdater::DownloadRepentogon: no local copy...out of alternatives!\n");
+					return false;
+				}
 			}
 		}
 		else {
@@ -559,6 +614,7 @@ namespace Launcher {
 	}
 
 	bool RepentogonInstaller::CheckRepentogonIntegrity() {
+		if (_installationState.hashUrl == "local") { return true; } //At this point, I dont care, if you want to shove a virus zip in your folder, its up to you, its in your machine, its in your control, lol
 		if (!_installationState.hashFile || !_installationState.zipFile) {
 			Logger::Error("RepentogonUpdater::CheckRepentogonIntegrity: hash or archive not previously opened\n");
 			return false;
@@ -735,7 +791,7 @@ namespace Launcher {
 	}
 
 	Github::VersionCheckResult RepentogonInstaller::CheckRepentogonUpdatesThread_Updater(rapidjson::Document& doc,
-		bool allowPreReleases) {
+		bool allowPreReleases, bool force) {
 		RepentogonInstallation const& repentogon = _installation->GetRepentogonInstallation();
 
 		Github::ReleaseInfoResult fetchResult = FetchRepentogonUpdates(doc, allowPreReleases);
@@ -757,7 +813,7 @@ namespace Launcher {
 				rapidjson::Value val(buf.c_str(), alloc);
 				
 				doc.AddMember(key, val, alloc);
-				if ((repentogon.GetState() == REPENTOGON_INSTALLATION_STATUS_NONE) || (repentogon.GetZHLVersion() != buffer.str())) {
+			if (force || (repentogon.GetState() == REPENTOGON_INSTALLATION_STATUS_NONE) || (repentogon.GetZHLVersion() != buffer.str())) {
 					return Github::VERSION_CHECK_NEW;
 				}
 				else if (repentogon.GetZHLVersion() == buffer.str()){
@@ -765,6 +821,21 @@ namespace Launcher {
 				}
 			}
 			Logger::Error("RepentogonInstaller::CheckRepentogonUpdatesThread error while checking version through steam\n");
+			if (force || (repentogon.GetState() == REPENTOGON_INSTALLATION_STATUS_NONE) || (repentogon.GetState() == REPENTOGON_INSTALLATION_STATUS_BROKEN)) {
+				Logger::Info("[RepentogonInstaller] Trying to check if a local old zip exists!\n");
+				if (fs::exists("REPENTOGON.zip")) {
+					filePath = "REPENTOGON.zip";
+					//_installationState.hashFile = fopen(filePath.c_str(), "r");
+					doc.SetObject();
+					auto& alloc = doc.GetAllocator();
+					doc.AddMember("name", "Local REPENTOGON.zip", alloc);
+					doc.AddMember("localarchive", true, alloc);
+					return Github::VERSION_CHECK_NEW;
+				}
+				else {
+					Logger::Error("RepentogonUpdater::CheckRepentogonUpdatesThread: no local copy...out of alternatives!!\n");
+				}
+			}
 			return Github::VERSION_CHECK_ERROR;
 		}
 
@@ -877,6 +948,7 @@ namespace Launcher {
 	void RepentogonInstallationState::Clear() {
 		phase = REPENTOGON_INSTALLATION_PHASE_CHECK_ASSETS;
 		zipOk = hashOk = false;
+		localArchive = false;
 		hashUrl.clear();
 		zipUrl.clear();
 		hashFile = (FILE*)NULL;

@@ -73,6 +73,7 @@ namespace Launcher {
 		RepentogonInstallationPhase phase = REPENTOGON_INSTALLATION_PHASE_CHECK_ASSETS;
 		bool zipOk = false; /* zip is present in assets. */
 		bool hashOk = false; /* hash is present in assets. */
+		bool localArchive = false;
 		bool launcherversionlock = false; /* (optional) minimum launcher version is present in assets. */
 		std::string launcherversionreqUrl; /* URL to check launcher version. */
 		std::string hashUrl; /* URL to download the hash. */
@@ -244,7 +245,7 @@ namespace Launcher {
 		 * the request.
 		 */
 		Github::VersionCheckResult CheckRepentogonUpdatesThread_Updater(rapidjson::Document& response,
-			bool allowPreReleases);
+			bool allowPreReleases, bool force);
 
 		/* Fetch the JSON of the latest Repentogon release. */
 		Github::ReleaseInfoResult FetchRepentogonUpdates(rapidjson::Document& result,
